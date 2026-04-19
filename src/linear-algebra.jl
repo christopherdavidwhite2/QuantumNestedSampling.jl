@@ -9,7 +9,7 @@ function householder_reflection(v,u)
 end
 
 # Householder reflection of u about v
-# Better to use 
+# Makes 3 passes through v; could cut that down to 2 by fusing v .*= and u .-= into an @simd for
 function householder_reflection!(v,u)
     v ./= norm(v)
     α = 2*(v'*u)
@@ -30,7 +30,8 @@ function cx_gradient_householder_reflection!(v :: Array{ComplexF64}, u :: Array{
     @. uRI[1:dim] = real(u)
     @. uRI[dim+1:end] = imag(u)
     urefl_RI = householder_reflection!(vRI,uRI)
-    return urefl_RI[1:dim] + im*urefl_RI[dim+1:end]
+    @. u = urefl_RI[1:dim] + im*urefl_RI[dim+1:end]
+    return u
 end
 
 function project_out!(u,v)
