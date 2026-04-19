@@ -30,7 +30,10 @@ function cx_gradient_householder_reflection!(v :: Array{ComplexF64}, u :: Array{
     @. uRI[1:dim] = real(u)
     @. uRI[dim+1:end] = imag(u)
     urefl_RI = householder_reflection!(vRI,uRI)
-    @. u = urefl_RI[1:dim] + im*urefl_RI[dim+1:end]
+    for j = 1:dim 
+        u[j] = urefl_RI[j] + im*urefl_RI[j + dim]
+    end
+    #@. u = urefl_RI[1:dim] + im*urefl_RI[dim+1:end]
     return u
 end
 
