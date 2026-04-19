@@ -28,10 +28,18 @@
 
     constraints = [CES, CQS]
 
-    unew_proj, vnew_proj, stepcount, constraint_satisfied = jog( 
+    unew_proj, vnew_proj, stepcount, constraint_satisfied = jog(
                                                                  subspace_constraint_functions = [c.subspace_constraint_function for c in constraints],
                                                                  subspace_data                 = [c.subspace_data                for c in constraints];
                                                                  cutoffs = [Inf,Inf], dt = 0.125, maxsteps = 10)
+
+    # jog output is unit-norm and orthogonal on S1
+    @test abs(norm(unew_proj) - 1) < 1e-10
+    @test abs(norm(vnew_proj) - 1) < 1e-10
+    @test abs(unew_proj' * vnew_proj) < 1e-10
+
+    # with Inf cutoffs, should take all maxsteps
+    @test stepcount == 10
 
     unew = u*unew_proj[1] + v * unew_proj[2]
     vnew = u*vnew_proj[1] + v * vnew_proj[2]
@@ -63,7 +71,7 @@ end
     u = ComplexF64.(Ueig[:,j])
 
     nsteps = 128
-    for dt = (2.0 .^ (0:-1:-20)) 
+    for dt = (2.0 .^ (0:-1:-20))
         v = sample_haar_perp(u)
         unew,vnew,constraints_satisfied, reflections = slalom(;constraints,cutoffs,dt,total_steps = nsteps,u,v)
 
@@ -71,25 +79,51 @@ end
         # Is that report accurate?
         @test all(constraints_satisfied .== ([C.constraint_function(unew) for C in constraints] .< cutoffs))
 
-        flush(stdout)
         if all(constraints_satisfied)
-        uback,vback,constraints_satisfied, reflections = slalom(;constraints,cutoffs,dt=dt,total_steps = nsteps,u=unew,v=-vnew)
-            @assert norm(u) ≈ 1
-            @assert norm(uback) ≈ 1
-        
-            # This implementation should give that uback is exactly u (up to numerical precision)
-            # but that's not required for detailed balance
-            # because it's ok to end up off by a phase.
-            # (like, that's the same physical state
-            # ---but I have a hard time imagining how you would pick up a phase when you round-trip like that.)
-            #@test norm(uback - u) < 1e-10 
-            #@test abs(uback'*u) ≈ 1 
+            # output invariants
+            @test abs(norm(unew) - 1) < 1e-10
+            @test abs(unew' * vnew) < 1e-10
+
+            # all constraints satisfied
+            for (C, cutoff) in zip(constraints, cutoffs)
+                @test C.constraint_function(unew) < cutoff
+            end
+
+            # reversibility: inner product should be ≈ 1 (phase-invariant)
+            uback,vback,cs_back, refl_back = slalom(;constraints,cutoffs,dt=dt,total_steps = nsteps,u=unew,v=-vnew)
+            if all(cs_back)
+                @test abs(abs(uback'*u) - 1) < 1e-6
+            end
         end
+
+        flush(stdout)
     end
-   
+
 end
 
-@testitem "smoketest gmc" begin
+@testitem "slalom copies inputs" begin
+    using LinearAlgebra
+    dim = 32
+    H = GOE(dim)
+    d, Ueig = eigen(H)
+
+    constraints = [energy_constraint(H)]
+    cutoffs = [-0.5]
+
+    j = last_eigenindex_below(d, cutoffs[1]) - 5
+    u = ComplexF64.(Ueig[:, j])
+    v = sample_haar_perp(u)
+
+    u_before = copy(u)
+    v_before = copy(v)
+
+    slalom(; constraints, cutoffs, dt=2.0^-10, total_steps=64, u, v)
+
+    @test u == u_before
+    @test v == v_before
+end
+
+@testitem "gmc -- output validity" begin
     using LinearAlgebra
     dim = 128
     H = GOE(dim)
@@ -99,9 +133,30 @@ end
     cutoffs = [-0.7, 0.1]
 
     j = last_eigenindex_below(d, cutoffs[1]) - 10
-    u = Ueig[:,j]
+    u_in = ComplexF64.(Ueig[:,j])
 
-    gmc(;constraints,dt=2.0 ^ -20,num_slaloms=2)(cutoffs, u)
+    u_out = gmc(;constraints,dt=2.0 ^ -20,num_slaloms=2)(cutoffs, u_in)
+
+    # normalized
+    @test abs(norm(u_out) - 1) < 1e-10
+
+    # all constraints satisfied
+    for (C, cutoff) in zip(constraints, cutoffs)
+        @test C.constraint_function(u_out) < cutoff
+    end
+
+    # walker actually moved
+    @test norm(u_out - u_in) > 1e-5
 end
 
+@testitem "gmc -- EffortLimitException" begin
+    using LinearAlgebra
+    dim = 16
+    H = GOE(dim)
 
+    constraints = [energy_constraint(H)]
+    u = sample_haar(dim)
+
+    # impossible cutoff: below any achievable energy
+    @test_throws QuantumNestedSampling.EffortLimitException gmc(;constraints, dt=2.0^-10, num_slaloms=1, effort_limit=1)([-Inf], u)
+end
