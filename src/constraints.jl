@@ -128,6 +128,7 @@ function fast_quart(H)
 
         return real(u'*s2)
     end
+    return fast_quart_inner
 end
 
 function gradquart(H)

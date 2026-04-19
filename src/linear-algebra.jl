@@ -6,6 +6,7 @@ export project_out!
 # Better to use 
 function householder_reflection(v,u)
     v /= norm(v)
+    return u - 2*(v'*u)*v
 end
 
 # Householder reflection of u about v
