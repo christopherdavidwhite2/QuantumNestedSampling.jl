@@ -11,6 +11,8 @@ export quart
 export quart_expanded
 export fast_effective
 export fast_quart
+export gradquart
+export fast_gradquart
 
 # I've chosen not to store the constraint *value* here with the constraint *function*.
 # Reason is that that's somehow conceptually separate: it's going to change a whole bunch.
@@ -136,7 +138,7 @@ function gradquart(H)
         dim = length(u)
         E = u'*H*u * LinearAlgebra.I(dim)
         HmE = H - E
-        return  ( 2*(u'*HmE^4 - (4 *u'*HmE^3*u) * u'*H) )'
+        return  ( u'*HmE^4 - (4 *u'*HmE^3*u) * u'*H )'
     end
     return gradquart_inner
 end

@@ -184,7 +184,9 @@ end
     using Random
     Random.seed!(402)
     dim = 10
-    dt = 1e-7
+    # central FD: truncation error ~ dt^2, roundoff ~ eps/dt;
+    # at dt=1e-5 the two are comparable at ~1e-10
+    dt = 1e-5
 
     for _ = 1:10
         H = GOE(dim)
@@ -264,7 +266,8 @@ end
     using Random
     Random.seed!(405)
     dim = 10
-    dt = 1e-7
+    # central FD: truncation ~ dt^2, roundoff ~ eps/dt; balance near dt=1e-5
+    dt = 1e-5
 
     H = GOE(dim)
     for _ = 1:10

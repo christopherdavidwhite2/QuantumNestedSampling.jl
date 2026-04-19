@@ -9,14 +9,15 @@ function householder_reflection(v,u)
     return u - 2*(v'*u)*v
 end
 
-# Householder reflection of u about v
-# Makes 3 passes through v; could cut that down to 2 by fusing v .*= and u .-= into an @simd for
+# Householder reflection of u about v.
+# v is normalized in place but otherwise preserved.
 function householder_reflection!(v,u)
     v ./= norm(v)
     α = 2*(v'*u)
-    v .*= α
-    u .-= v
-    return u 
+    @inbounds @simd for i in eachindex(u, v)
+        u[i] -= α * v[i]
+    end
+    return u
 end
 
 

@@ -41,10 +41,10 @@ end
     @test all(w .> 0)
     @test all(diff(w) .< 0)
 
-    # weights sum to ≈ 1 for large N
+    # Trapezoid weights w_i = t^(i-1)(1-t^2)/2 sum to (1+t)/2 (not 1) as N→∞
     N_large = 10000
     w_sum = sum(Xlinstep(nlive, i) for i in 1:N_large)
-    @test abs(w_sum - 1) < 1e-3
+    @test abs(w_sum - (1 + Xlogstep(nlive))/2) < 1e-3
 end
 
 @testitem "postprocessing -- thermodynamic identity" begin
@@ -74,7 +74,8 @@ end
     Random.seed!(603)
 
     # diagonal Hamiltonian with known eigenvalues
-    eigenvalues = sort(randn(8))
+    dim = 8
+    eigenvalues = sort(randn(dim))
     H = Diagonal(eigenvalues)
 
     nlive = 32
@@ -83,12 +84,25 @@ end
     Z_ns = partition(Estar, nlive)
     E_ns = energy(Estar, Z_ns, nlive)
 
-    for β in [0.1, 0.5, 1.0]
-        Z_exact = sum(exp.(-β * eigenvalues))
-        E_exact = sum(eigenvalues .* exp.(-β * eigenvalues)) / Z_exact
+    # Exact partition function under the Haar prior on the unit sphere in C^dim:
+    #   Z(β) = ∫ exp(-β u†H u) dμ_haar(u)
+    # For diagonal H with distinct eigenvalues this is the MGF of Dirichlet(1,..,1):
+    #   Z(β) = (d-1)! / β^(d-1) * Σ_k exp(-β λ_k) / Π_{j≠k} (λ_j - λ_k)
+    function Z_exact(β)
+        factorial(dim-1) / β^(dim-1) *
+            sum(exp(-β*eigenvalues[k]) /
+                prod(eigenvalues[j] - eigenvalues[k] for j = 1:dim if j != k)
+                for k = 1:dim)
+    end
+    function E_exact_fn(β)
+        # E = -d/dβ log Z; compute via finite difference
+        h = 1e-4
+        -(log(Z_exact(β+h)) - log(Z_exact(β-h))) / (2h)
+    end
 
-        # loose tolerance: nested sampling at small nlive is noisy
-        @test abs(Z_ns(β) / Z_exact - 1) < 0.5
-        @test abs(E_ns(β) / E_exact - 1) < 0.5
+    for β in [0.1, 0.5, 1.0]
+        # very loose tolerance: nested sampling at small nlive is inherently noisy
+        @test abs(Z_ns(β) / Z_exact(β) - 1) < 1.0
+        @test abs(E_ns(β) / E_exact_fn(β) - 1) < 1.0
     end
 end

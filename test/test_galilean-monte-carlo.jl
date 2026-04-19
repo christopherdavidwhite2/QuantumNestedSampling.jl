@@ -153,10 +153,16 @@ end
     using LinearAlgebra
     dim = 16
     H = GOE(dim)
+    d, Ueig = eigen(H)
 
     constraints = [energy_constraint(H)]
-    u = sample_haar(dim)
 
-    # impossible cutoff: below any achievable energy
-    @test_throws QuantumNestedSampling.EffortLimitException gmc(;constraints, dt=2.0^-10, num_slaloms=1, effort_limit=1)([-Inf], u)
+    # Start at the ground state with a cutoff just above its energy.
+    # The input satisfies the cutoff (so the slalom precondition holds),
+    # but any motion increases energy past the cutoff, so gmc should hit
+    # the effort_limit and throw.
+    u = ComplexF64.(Ueig[:, 1])
+    cutoff = d[1] + 1e-12
+
+    @test_throws QuantumNestedSampling.EffortLimitException gmc(;constraints, dt=2.0^-10, num_slaloms=1, effort_limit=1)([cutoff], u)
 end
