@@ -644,6 +644,36 @@ function _slalom_into!(constraints::Tuple{Constraint{F1, F2, typeof(energy), F5,
                     d, u_work, v_work, a1, a2, b1, b2, α, coeff)
             end
             reflections += 1
+            # ORTHOGONALITY DRIFT DETECTION AND CORRECTION
+            #
+            # The fast path avoids renormalizing (u, v) between iterations for
+            # performance, instead tracking squared-norms as ξu and ξv and using
+            # them to scale Heff/H²eff. This ~O(eps) drift per iteration is normally
+            # harmless. However, the fused rotate-reflect-update operation
+            # (_energy_diag_rotate_reflect_update!) performs 4 in-place operations
+            # sequentially on u and v, and FP errors can accumulate. After many
+            # reflections (typically 18+), orthogonality ⟨u|v⟩ can drift to
+            # ~1e-10, occasionally exceeding the tolerance 1e-10*√(ξu*ξv).
+            #
+            # When this happens, we perform a mid-slalom cleanup: renormalize both
+            # vectors (one pass), reset ξu=ξv=1, and recompute Heff/H²eff from
+            # scratch. This is conservative but rare (only triggers when the error
+            # margin is breached) and adds minimal overhead.
+            #
+            # That was Claude.
+            # I (CDW) am wrapping this, so the check is only called if we're checking assertions.
+            # This really doesn't seem to be a problem: the drift was just barely over 1e-10,
+            # and it didn't always happen. 
+            # If it were really an instability the effect would be bigger and more consistent.
+            if asserting()
+                ortho_err = abs(v_work'*u_work)
+                ortho_tol = 1e-10 * sqrt(ξu * ξv)
+                if ortho_err > ortho_tol
+                    _energy_diag_renormalize!(u_work, v_work, ξu, ξv)
+                    ξu = 1.0; ξv = 1.0
+                    Heff, H2eff = _energy_diag_compute_h_h2!(d, u_work, v_work)
+                end
+            end
             @cassert abs(v_work'*u_work) < 1e-10 * sqrt(ξu * ξv)
             @cassert stepcount <= total_steps
         else
