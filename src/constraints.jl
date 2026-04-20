@@ -21,17 +21,17 @@ export fast_gradquart
 # with the link provided only by the list index,
 # I'm liable to accidentally swap the order.
 
-struct Constraint
-    constraint_function :: Function
-    gradient_function   :: Function
-    subspace_constraint_function :: Function
-    data                :: Any
-    subspace_data_reduction :: Function
+struct Constraint{F1, F2, F3, F5, D}
+    constraint_function :: F1
+    gradient_function   :: F2
+    subspace_constraint_function :: F3
+    data                :: D
+    subspace_data_reduction :: F5
 end
 
-struct SubspaceConstraint
-    subspace_constraint_function :: Function
-    subspace_data                :: Any   
+struct SubspaceConstraint{F, D}
+    subspace_constraint_function :: F
+    subspace_data                :: D
 end
 
 effective(H, u,v) = SMatrix{2,2}([u'*H*u u'*H*v ; v'*H*u v'*H*v])
@@ -70,6 +70,26 @@ function fast_effective(H,u,v,s)
     return SMatrix{2,2}(uHu, vHu, uHv,vHv)
 end
 
+# Specialization for Diagonal Hamiltonians: avoid the materialized H*u, fuse into one pass.
+# H is Hermitian (real diagonal), so uHu and vHv are real.
+function fast_effective(H::Diagonal, u, v, s)
+    d = H.diag
+    @cassert length(u) == length(v) == length(d)
+    T = promote_type(eltype(u), eltype(v))
+    uHu = zero(real(T))
+    vHv = zero(real(T))
+    uHv = zero(complex(T))
+    @inbounds @simd for i in eachindex(d)
+        di = d[i]
+        ui = u[i]
+        vi = v[i]
+        uHu += di * abs2(ui)
+        vHv += di * abs2(vi)
+        uHv += di * conj(ui) * vi
+    end
+    return SMatrix{2,2}(complex(uHu), conj(uHv), uHv, complex(vHv))
+end
+
 # apply Wirtinger derivative of f : C^n \to R as dual of a gradient
 # allocs
 # for testing
@@ -98,11 +118,14 @@ end
 
 function energy_constraint(H)
     constraint_function = energy(H)
-    gradient_function = energy_gradient(H) 
-    subspace_constraint_function = (data,u) -> energy(data,u) 
+    gradient_function = energy_gradient(H)
+    # Use `energy` directly so its concrete singleton type is recoverable, which
+    # lets the jog inner loop dispatch to an analytic fast-path for the energy
+    # constraint (see `_jog` in galilean-monte-carlo.jl).
+    subspace_constraint_function = energy
     data = H
     s = zeros(ComplexF64, size(H,1))
-    subspace_data_reduction = (H,u,v) -> fast_effective(H,u,v,s) 
+    subspace_data_reduction = (H,u,v) -> fast_effective(H,u,v,s)
     Constraint(constraint_function,gradient_function, subspace_constraint_function, data,subspace_data_reduction)
 end
 
@@ -182,8 +205,10 @@ end
 function quart_constraint(H)
     dim = size(H,1)
     s   = Array{ComplexF64}(undef, dim)
-    # OK this is really playing with fire 
-    # I'm assuming the list comprehension using fast_effective doesn't get parallelized
+    Hpowers = (H, H^2, H^3, H^4)
+    # OK this is really playing with fire
+    # I'm assuming the map using fast_effective doesn't get parallelized
     # because all the calls are using the same scratch space s
-    Constraint(fast_quart(H),fast_gradquart(H), quart_expanded, [H,H^2,H^3,H^4], (data,u,v) -> [fast_effective(Hn, u,v,s) for Hn in data])
+    reducer = (data, u, v) -> map(Hn -> fast_effective(Hn, u, v, s), data)
+    Constraint(fast_quart(H), fast_gradquart(H), quart_expanded, Hpowers, reducer)
 end

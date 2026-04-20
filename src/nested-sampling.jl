@@ -29,7 +29,7 @@ function nested_sampling(H; nlive = 32, steps = 100, resampler_kwargs...)
     EC = energy_constraint(H)
 
     θ = [sample_haar(dim) for _ = 1:nlive]
-    resampler = gmc(constraints = [EC];resampler_kwargs...)
+    resampler = gmc(constraints = (EC,);resampler_kwargs...)
     return nested_sampling(;EC,cutoffs,θ,resampler,steps)
 end
 
@@ -40,7 +40,7 @@ function nested_sampling(H, Emin :: Float64; callback :: Union{Nothing, Function
     EC = energy_constraint(H)
 
     θ = [sample_haar(dim) for _ = 1:nlive]
-    resampler = gmc(constraints = [EC];resampler_kwargs...)
+    resampler = gmc(constraints = (EC,);resampler_kwargs...)
     Estar = Float64[]
     θstar = Array{Complex{Float64}}[]
     while true
